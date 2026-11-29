@@ -908,7 +908,7 @@ For complete setup instructions including Codex and Slack/Discord integration:
 
 - [ ] Improve personalized routers: stronger user profiling, cold-start strategies, and online feedback updates.
 - [ ] Integrate a multimodal router: support image/audio inputs and route by modality + task type to the right multimodal model.
-- [ ] Add continual/online learning to adapt routers to domain drift (e.g., periodic re-training + feedback loops).
+- [x] Add continual/online learning to adapt routers to domain drift (e.g., periodic re-training + feedback loops). Incremental `update()` for the kNN, MLP, MF and Elo trainers; drift-stream evaluation in [`benchmark_pipeline/DRIFT.md`](benchmark_pipeline/DRIFT.md).
 
 
 
