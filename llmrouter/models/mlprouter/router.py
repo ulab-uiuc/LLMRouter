@@ -113,8 +113,10 @@ class MLPRouter(MetaRouter):
             self.routing_data_train.groupby("query")["performance"].idxmax()
         ].reset_index(drop=True)
 
-        # Build class mappings
+        # Preserve the original winner order unless the full pool is requested.
         model_names = routing_best["model_name"].unique().tolist()
+        if self.hparam.get("include_pool_models", False):
+            model_names += [m for m in (self.llm_data or {}) if m not in model_names]
         self.model_to_idx = {m: i for i, m in enumerate(model_names)}
         self.idx_to_model = {i: m for m, i in self.model_to_idx.items()}
         self.num_classes = len(model_names)
@@ -141,6 +143,16 @@ class MLPRouter(MetaRouter):
             activation=activation
         )
 
+    def _validate_class_count(self, state_dict):
+        output_key = f"layers.{len(self.mlp_model.layers) - 1}.weight"
+        if output_key in state_dict:
+            saved_classes = state_dict[output_key].shape[0]
+            if saved_classes != self.num_classes:
+                raise RuntimeError(
+                    f"checkpoint has {saved_classes} classes but the router expects {self.num_classes}; "
+                    "retrain, or set include_pool_models to match how it was trained"
+                )
+
     def _load_mlp_model(self, device: str = "cpu"):
         """Load trained MLP model from file."""
         state_dict = load_model(self.load_model_path)
@@ -156,6 +168,7 @@ class MLPRouter(MetaRouter):
                 num_classes=self.num_classes,
                 activation=activation
             )
+            self._validate_class_count(state_dict)
             model.load_state_dict(state_dict)
             model.to(device)
             model.eval()
