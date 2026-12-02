@@ -1,0 +1,42 @@
+# Defaults for run_drift.py (protocol in DRIFT.md).
+
+data_dir: data            # relative to benchmark_pipeline/; models priced from data/llm_candidates
+split_seed: 0             # fixes the P0 sample (and so every held-out set) across run seeds
+seeds: 5                  # run seeds 0..4: stream order within phases and model initialisation
+
+warm_start: {scenario: llmrouter_generic, split: train}
+
+# Stream phases in arrival order. Held-out set of a phase = the test splits of its
+# scenarios minus anything used in the stream. personalized and video are excluded.
+phases:
+  - {name: P0_control, scenarios: [llmrouter_generic], split: test, sample: 1000, control: true}
+  - {name: P1_memory, scenarios: [memory_locomo, memory_longmemeval], split: train}
+  - {name: P2_timeseries, scenarios: [timeseries], split: train}
+  - {name: P3_multimodal, scenarios: [multimodal_mathvista, multimodal_geometry3k], split: train}
+  # Replays warm-start queries; enable with --recurrence
+  - {name: P4_recurrence, scenarios: [llmrouter_generic], split: train, sample: 500,
+     recurrence: true, enabled: false}
+
+window: 100               # queries per window; windows never cross a phase boundary
+reward_weights: [[1.0, 0.0], [0.8, 0.2]]   # (alpha, beta); normalisers fixed from the warm start
+label_rule: cheapest      # cheapest | repo
+retrain_every: [1, 5]     # R, in windows
+slide_size: 1000          # retrain_slide: most recent queries (warm start precedes the stream)
+tracker_gammas: [0.5, 0.8, 0.95]   # router-free trackers (always run, also with --routers none)
+delay_fraction: 0.9       # adaptation delay: share of the static -> in-domain gap to close
+bootstrap: 2000           # resamples for the 95% confidence intervals
+
+routers: [knnrouter, mlprouter, elorouter, mfrouter, svmrouter]
+strategies:
+  knnrouter: [static, retrain_all, retrain_slide, incremental]
+  mlprouter: [static, retrain_all, retrain_slide, incremental]
+  elorouter: [static, retrain_all, retrain_slide, incremental]
+  mfrouter: [static, incremental]                  # retrain baselines skipped (slow)
+  svmrouter: [static, retrain_all, retrain_slide]  # no incremental update
+
+# Merged over configs/hparams.yaml for the drift runs only
+hparams:
+  knnrouter: {n_jobs: 1}
+  svmrouter: {probability: false}   # predict() does not need it; skips the internal CV
+  mlprouter: {online_epochs: 5, replay_ratio: 1.0}
+  mfrouter: {online_epochs: 1, replay_ratio: 1.0}

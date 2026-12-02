@@ -22,6 +22,7 @@ metric:
     llm_judge: 0
 
 hparam:
+  # include_pool_models: false     # Opt in to classes for models that never won; changes checkpoint size
   # Network architecture
   hidden_layer_sizes: [128, 64]   # Number of neurons in each hidden layer
   activation: "relu"              # Activation function ('relu', 'tanh', 'logistic', 'identity')
@@ -31,3 +32,8 @@ hparam:
   epochs: 100                     # Number of training epochs
   batch_size: 32                  # Batch size for training
   alpha: 0.0001                   # L2 regularization (weight decay)
+
+  # Online updates (MLPTrainer.update())
+  online_epochs: 5                # Epochs per update over new + replayed rows
+  replay_ratio: 1.0               # Replayed earlier rows per new row
+  online_lr: 0.001                # Learning rate for updates
