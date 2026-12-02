@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
-"""Regenerate the AdaL wrapper fallback model map from the OmniRoute free catalog.
+"""Regenerate a free-tier fallback model map from the OmniRoute free catalog.
 
-The wrapper harness (``examples/adal_route_wrapper.py``) maps each router
-model_slug to a *primary* model ID plus a *fallback* list.  This script pulls
-the current free-model catalog from the OmniRoute GitHub repo and rewrites
-``examples/adal_model_map_with_omniroute_fallback.json`` so the fallback pool
-stays in sync with what is actually free.  Entries marked ``discontinued`` in
-the catalog are excluded.
+Harness-agnostic companion to ``examples/hermes_handoff_check.py``: given a
+*base* model map (slug -> primary model ID) and the current OmniRoute free
+catalog, write a new map where every slug's value is a list
+``[primary, fallback1, ...]`` so the handoff loop has candidates to try when
+the primary is exhausted or fails.
 
-Optionally (``--hermes-config``) it also emits a Hermes ``fallback_providers``
-YAML snippet pointing at the local OmniRoute endpoint (``base_url:
-http://localhost:20128/v1``), so the same free pool is available to Hermes'
-native provider-fallback layer — the wrapper map and the native chain stay in
-lockstep.
+Also emits (``--hermes-config``) a Hermes ``fallback_providers`` YAML block
+pointing at a local OmniRoute endpoint (``base_url``), so the same free pool is
+available to Hermes' native provider-fallback layer.
 
 Usage:
-    python examples/sync_omniroute_fallback.py [--out PATH] [--catalog URL]
+    python examples/sync_omniroute_fallback.py \
+        --base-map examples/base_model_map.json \
+        [--out PATH] [--catalog URL]
     python examples/sync_omniroute_fallback.py --hermes-config PATH
 
 Requires an internet connection (urllib stdlib only).
@@ -28,23 +27,15 @@ import re
 import sys
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 REPO = "cheaper-inference/OmniRoute"
 DEFAULT_CATALOG_URL = (
     "https://raw.githubusercontent.com/"
     f"{REPO}/main/open-sse/config/freeModelCatalog.data.ts"
 )
+DEFAULT_BASE_MAP = Path(__file__).resolve().parent / "base_model_map.json"
 DEFAULT_OUT = Path(__file__).resolve().parent / "omniroute_free_fallback_map.json"
-
-# Base slugs and their primary (paid/subscription) model ID.  The fallback
-# candidates are appended after the primary for each slug.
-PRIMARY_MODELS = {
-    "__baseline__": "upstage/solar-mini4:free",
-    "openai-gpt-6-luna": "upstage/solar-mini4:free",
-    "zai-glm-5.3-flash": "upstage/solar-mini4:free",
-    "anthropic-claude-sonnet-5-5": "upstage/solar-mini4:free",
-    "anthropic-claude-opus-5-5": "upstage/solar-mini4:free",
-}
 
 ENTRY_RE = re.compile(
     r"\{\s*provider\s*:\s*[\"'](?P<provider>[^\"']+)[\"']\s*,"
@@ -69,6 +60,23 @@ FREETYPE_PRIORITY = {
 def fetch_catalog(url: str) -> str:
     with urllib.request.urlopen(url, timeout=30) as response:
         return response.read().decode("utf-8")
+
+
+def load_base_map(path: Path) -> dict[str, str]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"cannot read base map: {path}") from exc
+    if not isinstance(data, dict):
+        raise ValueError("base map must be a JSON object")
+    out: dict[str, str] = {}
+    for key, value in data.items():
+        if not isinstance(key, str) or not isinstance(value, str):
+            raise ValueError("base map must be slug -> primary model ID (strings only)")
+        out[key] = value
+    if not out:
+        raise ValueError("base map must not be empty")
+    return out
 
 
 def parse_free_models(content: str) -> list[str]:
@@ -97,8 +105,8 @@ def parse_free_models(content: str) -> list[str]:
     return [model_id for _, model_id in entries]
 
 
-def build_map(free_models: list[str]) -> dict[str, list[str]]:
-    return {slug: [primary, *free_models] for slug, primary in PRIMARY_MODELS.items()}
+def build_map(base: dict[str, str], free_models: list[str]) -> dict[str, list[str]]:
+    return {slug: [primary, *free_models] for slug, primary in base.items()}
 
 
 def build_hermes_config(
@@ -124,6 +132,7 @@ def build_hermes_config(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base-map", type=Path, default=DEFAULT_BASE_MAP)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--catalog", default=DEFAULT_CATALOG_URL)
     parser.add_argument(
@@ -132,12 +141,14 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Also write a Hermes fallback_providers YAML block to this path",
     )
+    parser.add_argument("--base-url", default="http://localhost:20128/v1")
     args = parser.parse_args(argv)
 
     try:
         content = fetch_catalog(args.catalog)
-    except OSError as exc:
-        print(f"sync-omniroute-fallback: cannot fetch catalog: {exc}", file=sys.stderr)
+        base = load_base_map(args.base_map)
+    except (OSError, ValueError) as exc:
+        print(f"sync-omniroute-fallback: {exc}", file=sys.stderr)
         return 2
 
     free_models = parse_free_models(content)
@@ -145,11 +156,18 @@ def main(argv: list[str] | None = None) -> int:
         print("sync-omniroute-fallback: catalog produced no free models", file=sys.stderr)
         return 2
 
-    mapping = build_map(free_models)
+    mapping = build_map(base, free_models)
     args.out.write_text(json.dumps(mapping, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    report = {"out": str(args.out), "free_models": len(free_models), "slugs": len(mapping)}
+    report: dict[str, Any] = {
+        "out": str(args.out),
+        "free_models": len(free_models),
+        "slugs": len(mapping),
+    }
     if args.hermes_config is not None:
-        args.hermes_config.write_text(build_hermes_config(free_models), encoding="utf-8")
+        args.hermes_config.write_text(
+            build_hermes_config(free_models, base_url=args.base_url),
+            encoding="utf-8",
+        )
         report["hermes_config"] = str(args.hermes_config)
     print(json.dumps(report, indent=2))
     return 0

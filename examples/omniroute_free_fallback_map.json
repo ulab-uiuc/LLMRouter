@@ -460,7 +460,7 @@
     "vertex/qwen/qwen3-next-80b-a3b-instruct-maas",
     "vertex/zai-org/glm-5-maas"
   ],
-  "openai-gpt-6-luna": [
+  "cheap-coding": [
     "upstage/solar-mini4:free",
     "agnes-cn/agnes-2.0-flash",
     "agnes-cn/agnes-2.5-flash",
@@ -921,7 +921,7 @@
     "vertex/qwen/qwen3-next-80b-a3b-instruct-maas",
     "vertex/zai-org/glm-5-maas"
   ],
-  "zai-glm-5.3-flash": [
+  "research": [
     "upstage/solar-mini4:free",
     "agnes-cn/agnes-2.0-flash",
     "agnes-cn/agnes-2.5-flash",
@@ -1382,7 +1382,7 @@
     "vertex/qwen/qwen3-next-80b-a3b-instruct-maas",
     "vertex/zai-org/glm-5-maas"
   ],
-  "anthropic-claude-sonnet-5-5": [
+  "complex": [
     "upstage/solar-mini4:free",
     "agnes-cn/agnes-2.0-flash",
     "agnes-cn/agnes-2.5-flash",
@@ -1843,7 +1843,7 @@
     "vertex/qwen/qwen3-next-80b-a3b-instruct-maas",
     "vertex/zai-org/glm-5-maas"
   ],
-  "anthropic-claude-opus-5-5": [
+  "code-review": [
     "upstage/solar-mini4:free",
     "agnes-cn/agnes-2.0-flash",
     "agnes-cn/agnes-2.5-flash",
