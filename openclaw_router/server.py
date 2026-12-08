@@ -36,10 +36,12 @@ try:
     from .config import OpenClawConfig, LLMConfig, MODELS_WITHOUT_SYSTEM_ROLE, MODEL_CONTEXT_LIMITS
     from .routers import OpenClawRouter, _safe_log
     from .media import process_multimodal_content, MediaConfig
+    from .fallback_stats import FallbackStats
 except ImportError:
     from config import OpenClawConfig, LLMConfig, MODELS_WITHOUT_SYSTEM_ROLE, MODEL_CONTEXT_LIMITS
     from routers import OpenClawRouter, _safe_log
     from media import process_multimodal_content, MediaConfig
+    from fallback_stats import FallbackStats
 
 
 # ============================================================
@@ -1619,6 +1621,7 @@ def create_app(config: OpenClawConfig = None, config_path: str = None) -> FastAP
     # Initialize components
     router = OpenClawRouter(config)
     backend = LLMBackend(config)
+    fallback_stats = FallbackStats()
     # Codex can make several model requests for one user turn while executing
     # tools. Keep the selected backend stable for that loop, but allow the next
     # distinct user query in the same thread to be routed again.
@@ -1631,6 +1634,15 @@ def create_app(config: OpenClawConfig = None, config_path: str = None) -> FastAP
             "status": "ok",
             "strategy": config.router.strategy,
             "llms": list(config.llms.keys())
+        }
+
+    @app.get("/stats")
+    async def stats():
+        """Fallback-chain counters since startup, to measure how often the
+        routed model fails and how often a fallback rescues the request."""
+        return {
+            "fallback_models": list(config.router.fallback_models),
+            **fallback_stats.snapshot(),
         }
 
     @app.get("/v1/models")
@@ -1795,6 +1807,7 @@ def create_app(config: OpenClawConfig = None, config_path: str = None) -> FastAP
                     stream_gen = None
                     first_chunk = None
                     last_error = None
+                    failed_models = []
                     for i, candidate in enumerate(fallback_chain):
                         try:
                             candidate_gen = await backend.call(
@@ -1820,8 +1833,13 @@ def create_app(config: OpenClawConfig = None, config_path: str = None) -> FastAP
                             break
                         except Exception as error:
                             last_error = error
+                            failed_models.append(candidate)
                             print(f"[Fallback] Model '{candidate}' failed: {error}")
 
+                    fallback_stats.record(
+                        fallback_chain, failed_models,
+                        selected_model if stream_gen is not None else None,
+                    )
                     if stream_gen is None:
                         yield f'data: {json.dumps({"error": str(last_error)})}\n\n'
                         yield "data: [DONE]\n\n"
@@ -1972,6 +1990,7 @@ def create_app(config: OpenClawConfig = None, config_path: str = None) -> FastAP
         else:
             result = None
             last_error = None
+            failed_models = []
             for i, candidate in enumerate(fallback_chain):
                 try:
                     result = await backend.call(
@@ -1988,8 +2007,13 @@ def create_app(config: OpenClawConfig = None, config_path: str = None) -> FastAP
                     break
                 except Exception as error:
                     last_error = error
+                    failed_models.append(candidate)
                     print(f"[Fallback] Model '{candidate}' failed: {error}")
 
+            fallback_stats.record(
+                fallback_chain, failed_models,
+                selected_model if result is not None else None,
+            )
             if result is None:
                 raise last_error
 
@@ -2074,7 +2098,8 @@ def create_app(config: OpenClawConfig = None, config_path: str = None) -> FastAP
                 "chat": "POST /v1/chat/completions",
                 "responses": "POST /v1/responses",
                 "models": "GET /v1/models",
-                "health": "GET /health"
+                "health": "GET /health",
+                "stats": "GET /stats"
             }
         }
 

@@ -23,4 +23,4 @@ jobs:
       # suite needs optional deps (torch, fastapi, httpx, ...) which
       # tests/conftest.py skips when absent.
       - name: Test
-        run: pytest -q tests/test_hermes_handoff.py tests/test_websocket.py
+        run: pytest -q tests/test_hermes_handoff.py tests/test_websocket.py tests/test_fallback_stats.py

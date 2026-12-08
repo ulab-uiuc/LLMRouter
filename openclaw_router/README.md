@@ -540,6 +540,12 @@ router:
 
 Only names present in `llms` are used. If `fallback_models` is empty or omitted, behavior is unchanged: a failed call returns an error immediately.
 
+To see how often fallbacks fire, call `GET /stats`. It reports, since the server started: how many requests the routed model served, how many a fallback rescued, how many failed on every candidate, the rescue rate, each model's attempts and failure rate, and which `primary -> fallback` pairs fired. The counters are kept in memory and reset when the server restarts.
+
+```bash
+curl http://localhost:8000/stats
+```
+
 ## Routing Strategies (Built-in + Original LLMRouter)
 
 OpenClaw Router supports two routing families:
