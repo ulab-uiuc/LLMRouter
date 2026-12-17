@@ -13,7 +13,7 @@ from typing import List, Optional, Dict, Callable, Any
 
 # Import evaluation utility functions from utils.evaluation
 from llmrouter.utils.evaluation import (
-    exact_match_score, f1_score, cem_score, cemf1_score, get_bert_score
+    exact_match_score, f1_score, cem_score, cemf1_score, get_bert_score, gsm8k_score
 )
 
 
@@ -109,19 +109,7 @@ def _eval_bert_score(prediction: str, ground_truth: str, **kwargs) -> float:
 @evaluation_metric('gsm8k')
 def _eval_gsm8k(prediction: str, ground_truth: str, **kwargs) -> float:
     """GSM8K math problem evaluation metric"""
-    ground_truth_processed = ground_truth.split("####")[-1].replace(',', '').replace('$', '').replace('.', '').strip()
-    answer = re.findall("(\\-?[0-9\\.\\,]+)", prediction)
-    if len(answer) == 0:
-        return 0.0
-    invalid_str = ['', '.']
-    final_answer = None
-    for final_answer in reversed(answer):
-        if final_answer not in invalid_str:
-            break
-    if final_answer is None:
-        return 0.0
-    final_answer = final_answer.replace(',', '').replace('$', '').replace('.', '').strip()
-    return 1.0 if final_answer == ground_truth_processed else 0.0
+    return gsm8k_score(prediction, ground_truth)
 
 
 def evaluate_batch(data: List[Dict[str, Any]], default_metric: Optional[str] = None) -> List[Dict[str, Any]]:

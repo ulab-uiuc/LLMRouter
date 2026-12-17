@@ -31,7 +31,7 @@ if _missing("torch"):
                 "test_racerrouter_cli.py", "test_mhlc_inference.py",
                 "test_racerrouter_conversion.py", "test_racerrouter_data.py",
                 "test_racerrouter_inference.py", "test_racerrouter_objective.py",
-                "test_racerrouter_training.py"):
+                "test_racerrouter_training.py", "test_gsm8k_score.py"):
         collect_ignore.append(str(TESTS / sub))
     for subdir in ("inference_test", "train_test"):
         collect_ignore.append(str(TESTS / subdir))
