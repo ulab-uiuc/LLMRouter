@@ -38,6 +38,17 @@
 
 ## 📰 News
 
+
+- 🎉 **[2026-12]** Our latest work **[RouteWeaver](https://github.com/LaughKing/RouteWeaver)** has been accepted at **ICLR 2027**, completing our **LLM Routing Quartet**! 🚀
+
+  - **[GraphRouter](https://github.com/ulab-uiuc/GraphRouter)** (ICLR'25) — **Single-Round Routing**
+  - **[Router-R1](https://github.com/ulab-uiuc/Router-R1)** (NeurIPS'25) — **Multi-Round Routing**
+  - **[GraphPlanner](https://github.com/ulab-uiuc/GraphPlanner)** (ICLR'26) — **Agentic Routing**
+  - **[RouteWeaver](https://github.com/LaughKing/RouteWeaver)** (ICLR'27) — **Unified Routing**
+
+  ⭐ From single-round to unified routing, follow our journey in LLM routing and stay tuned for what's next!
+
+
 - 🔥 **[2026-08]**: We are honored to have **LLMRouter** featured among the top papers on 🤗 Hugging Face [Daily Papers](https://huggingface.co/papers/2608.06867).
 
 - 🚀 **[2026-08]: LLMRouter** - We've released LLMRouter, a unified infrastructure for developing, evaluating, and deploying LLM routers! LLMRouter formulates routing as a unified sequential decision process spanning single-turn, multi-turn, and personalized scenarios, and provides a modular framework with 16+ representative routing methods. It also introduces xRouteBench, a comprehensive benchmark covering generic LLM, memory-augmented, vision, time-series, and personalized routing, with automated supervision construction and joint evaluation of response quality and inference cost. Experiments show that learned routers outperform the strongest fixed-model baseline by 14.6% relatively, while lightweight and user-conditioned routers offer strong advantages under tight cost budgets and personalized settings. Check out the [paper](https://arxiv.org/abs/2608.06867) for details.
