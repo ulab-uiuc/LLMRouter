@@ -21,6 +21,9 @@ metric:
     cost: 0
     llm_judge: 0
 
+hparam:
+  elo_k: 32               # K-factor for EloRouterTrainer.update()
+
 
 
 

@@ -21,6 +21,7 @@ class MLPTrainer(BaseTrainer):
         super().__init__(router=router, optimizer=optimizer, device=device)
 
         self.device = device
+        self._weights_ready = False
         self.router = router
 
         # Training data from router
@@ -72,7 +73,9 @@ class MLPTrainer(BaseTrainer):
             try:
                 state_dict = load_model(self.ini_model_path)
                 if isinstance(state_dict, dict) and any(k.startswith("layers") for k in state_dict.keys()):
+                    self.router._validate_class_count(state_dict)
                     self.model.load_state_dict(state_dict)
+                    self._weights_ready = True
                     print(f"[MLPTrainer] Loaded initial model from {self.ini_model_path}")
             except Exception as e:
                 print(f"[MLPTrainer] Could not load initial model: {e}")
@@ -118,10 +121,84 @@ class MLPTrainer(BaseTrainer):
 
                 print(f"[MLPTrainer] Epoch {epoch+1}/{self.epochs} - Loss={avg_loss:.6f}, Accuracy={accuracy:.4f}")
 
+        self._weights_ready = True
+
         # Save model
         os.makedirs(os.path.dirname(self.save_model_path), exist_ok=True)
         save_model(self.model.state_dict(), self.save_model_path)
         print(f"[MLPTrainer] Model saved to {self.save_model_path}")
+
+    def update(self, routing_rows, query_embeddings=None):
+        """
+        Fine-tune the MLP on new feedback plus replayed earlier rows, then save.
+
+        The best model per new query becomes its label (as in training). The
+        model trains for ``online_epochs`` epochs (default 5, learning rate
+        ``online_lr``, default ``lr``) on the new rows plus a random sample of
+        ``replay_ratio`` x (number of new rows) earlier rows (default 1.0) from
+        the replay buffer, which starts as the training set and grows with each
+        update (``query_embeddings`` / ``label_indices``). ``embedding_id``
+        indexes into ``query_embeddings`` when given, otherwise into
+        ``router.query_embedding_data``. Every label must be in the router's
+        candidate pool (``router.model_to_idx``).
+
+        Training continues from ``self.model``, the in-memory network; on a
+        fresh trainer, weights are loaded from ``save_model_path`` if present,
+        otherwise a ValueError requests training or a checkpoint first. After the
+        call, ``self.model`` holds the updated weights and its state dict is
+        saved to ``save_model_path``, which the router reloads on every route
+        call.
+        """
+        best = self._best_rows(self._feedback_frame(routing_rows))
+        unknown = sorted(set(best["model_name"]) - set(self.router.model_to_idx))
+        if unknown:
+            raise ValueError(
+                f"[MLPTrainer] update(): models not in the candidate pool: {unknown}; "
+                "enable include_pool_models before training to learn unseen winners"
+            )
+
+        if not self._weights_ready:
+            if not os.path.isfile(self.save_model_path):
+                raise ValueError("call train() or provide a checkpoint at save_model_path first")
+            state_dict = load_model(self.save_model_path)
+            self.router._validate_class_count(state_dict)
+            self.model.load_state_dict(state_dict)
+            self._weights_ready = True
+
+        X_new = self._lookup_embeddings(best["embedding_id"], query_embeddings)
+        y_new = torch.tensor([self.router.model_to_idx[m] for m in best["model_name"]], dtype=torch.long)
+
+        epochs = self.hparam.get("online_epochs", 5)
+        replay_ratio = self.hparam.get("replay_ratio", 1.0)
+        lr = self.hparam.get("online_lr", self.lr)
+
+        n_replay = min(int(round(replay_ratio * len(y_new))), len(self.label_indices))
+        replay_idx = torch.randperm(len(self.label_indices))[:n_replay]
+        X = torch.cat([X_new, self.query_embeddings[replay_idx].float()])
+        y = torch.cat([y_new, self.label_indices[replay_idx]])
+
+        dataloader = DataLoader(
+            TensorDataset(X.to(self.device), y.to(self.device)),
+            batch_size=self.batch_size,
+            shuffle=True,
+        )
+        optimizer = torch.optim.Adam(self.model.parameters(), lr=lr, weight_decay=self.weight_decay)
+        criterion = nn.CrossEntropyLoss()
+
+        self.model.train()
+        for _ in range(epochs):
+            for batch_X, batch_y in dataloader:
+                optimizer.zero_grad()
+                loss = criterion(self.model(batch_X), batch_y)
+                loss.backward()
+                optimizer.step()
+
+        # New rows join the replay buffer for later updates (and train()/evaluate())
+        self.query_embeddings = torch.cat([self.query_embeddings.float(), X_new])
+        self.label_indices = torch.cat([self.label_indices, y_new])
+
+        save_model(self.model.state_dict(), self.save_model_path)
+        print(f"[MLPTrainer] Updated on {len(y_new)} new + {n_replay} replayed rows; saved to {self.save_model_path}")
 
     def evaluate(self):
         """
