@@ -81,10 +81,12 @@ def convert_format(input_data: List[Dict]) -> List[Dict]:
     converted_data = []
 
     for item in input_data:
-        # Build scores dictionary
-        scores = {}
-        for llm_name, perf in zip(item['llm_name_list'], item['perf_list']):
-            scores[llm_name] = perf
+        # Build scores dictionary with a fixed (sorted) model order. DCDataset
+        # turns scores.values() into the target vector and takes router_node
+        # from the first sample's keys, so every sample (train and test) must
+        # list the models in the same order regardless of input row order.
+        scores = dict(zip(item['llm_name_list'], item['perf_list']))
+        scores = {name: scores[name] for name in sorted(scores)}
 
         # Build new format
         new_item = {
