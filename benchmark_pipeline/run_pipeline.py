@@ -223,6 +223,7 @@ def route_test_queries(router, r, cfg, dataset, device):
         if os.path.exists(load_path):
             r.gnn_predictor.model.load_state_dict(torch.load(load_path, map_location="cpu"))
         test_emb = np.array([emb[int(row["embedding_id"])].numpy() for _, row in uq.iterrows()])
+        test_emb = r.query_scaler.transform(test_emb)
         n_test = len(test_emb)
         all_emb = np.vstack([r.query_embedding_list, test_emb])
         all_perf = np.concatenate([r.performance_list, np.zeros(n_test * r.num_llms)])

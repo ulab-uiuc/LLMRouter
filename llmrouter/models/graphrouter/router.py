@@ -105,9 +105,10 @@ class GraphRouter(MetaRouter):
                 model_idx = self.model_to_idx[row["model_name"]]
                 self.performance_matrix[i, model_idx] = row["performance"]
 
-        # Normalize query embeddings
-        scaler = MinMaxScaler()
-        self.query_embedding_list = scaler.fit_transform(self.query_embedding_list)
+        # Normalize query embeddings. Keep the fitted scaler so inference
+        # queries are mapped into the same feature space as training queries.
+        self.query_scaler = MinMaxScaler()
+        self.query_embedding_list = self.query_scaler.fit_transform(self.query_embedding_list)
         self.query_dim = self.query_embedding_list.shape[1]
 
         # Flatten and normalize performance
@@ -119,16 +120,35 @@ class GraphRouter(MetaRouter):
         self.label = np.eye(self.num_llms)[best_llm_indices].flatten().reshape(-1, 1)
 
     def _prepare_llm_embeddings(self):
-        """Prepare LLM embeddings from config."""
-        llm_data = self.cfg.get("llm_data", {})
-        llm_embeddings = []
+        """Prepare LLM embeddings from the loaded LLM data."""
+        # DataLoader attaches data_path.llm_embedding_data / data_path.llm_data
+        # to the router; an inline `llm_data` mapping in the YAML is also accepted.
+        sources = [
+            getattr(self, "llm_embedding_data", None),
+            getattr(self, "llm_data", None),
+            self.cfg.get("llm_data"),
+        ]
+        sources = [src for src in sources if isinstance(src, dict)]
 
+        def lookup(model_name):
+            for src in sources:
+                info = src.get(model_name)
+                if isinstance(info, dict) and info.get("embedding") is not None:
+                    return info["embedding"]
+            return None
+
+        found = {name: lookup(name) for name in self.model_names}
+        dims = {len(e) for e in found.values() if e is not None}
+        fallback_dim = dims.pop() if len(dims) == 1 else self.query_dim
+
+        # Models without an embedding get a random vector. Seed it so the LLM
+        # node features are identical in the training and inference routers.
+        rng = np.random.default_rng(self.gnn_params.get("random_state", 42))
+        llm_embeddings = []
         for model_name in self.model_names:
-            if model_name in llm_data and "embedding" in llm_data[model_name]:
-                embedding = llm_data[model_name]["embedding"]
-            else:
-                # Random initialization if no embedding provided
-                embedding = np.random.randn(self.query_dim).tolist()
+            embedding = found[model_name]
+            if embedding is None:
+                embedding = rng.standard_normal(fallback_dim).tolist()
             llm_embeddings.append(embedding)
 
         self.llm_embedding = np.array(llm_embeddings)
@@ -260,11 +280,8 @@ class GraphRouter(MetaRouter):
         # Get query embedding
         query_embedding = get_longformer_embedding(query["query"]).numpy().reshape(1, -1)
 
-        # Normalize with training data
-        combined = np.vstack([self.query_embedding_list, query_embedding])
-        scaler = MinMaxScaler()
-        scaler.fit(combined)
-        query_embedding_normalized = scaler.transform(query_embedding)
+        # Normalize with the scaler fitted on the training queries
+        query_embedding_normalized = self.query_scaler.transform(query_embedding)
 
         # Build prediction graph: new query + all training data
         all_query_embeddings = np.vstack([self.query_embedding_list, query_embedding_normalized])
@@ -369,11 +386,8 @@ class GraphRouter(MetaRouter):
             test_embeddings.append(embedding)
         test_embeddings = np.array(test_embeddings)
 
-        # Normalize
-        combined = np.vstack([self.query_embedding_list, test_embeddings])
-        scaler = MinMaxScaler()
-        scaler.fit(combined)
-        test_embeddings_normalized = scaler.transform(test_embeddings)
+        # Normalize with the scaler fitted on the training queries
+        test_embeddings_normalized = self.query_scaler.transform(test_embeddings)
 
         # Build prediction graph
         all_query_embeddings = np.vstack([self.query_embedding_list, test_embeddings_normalized])
