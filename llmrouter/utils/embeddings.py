@@ -3,6 +3,7 @@ Embedding utilities for LLMRouter scripts (Longformer version)
 """
 
 import os
+import threading
 import torch
 from transformers import AutoModel, AutoTokenizer
 
@@ -14,6 +15,7 @@ _MODEL_NAME: str = "allenai/longformer-base-4096"
 _tokenizer = None
 _model = None
 _device = None
+_init_lock = threading.Lock()
 
 
 def _get_device() -> torch.device:
@@ -46,10 +48,12 @@ def _init_model():
     if _tokenizer is not None and _model is not None:
         return
 
-    device = _get_device()
-    _tokenizer = AutoTokenizer.from_pretrained(_MODEL_NAME)
-    _model = AutoModel.from_pretrained(_MODEL_NAME).to(device)
-    _model.eval()
+    with _init_lock:
+        if _tokenizer is not None and _model is not None:
+            return
+        device = _get_device()
+        _tokenizer = AutoTokenizer.from_pretrained(_MODEL_NAME)
+        _model = AutoModel.from_pretrained(_MODEL_NAME).to(device).eval()
 
 
 def get_longformer_embedding(texts):
