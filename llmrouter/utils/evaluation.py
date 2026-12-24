@@ -173,6 +173,18 @@ def cem_score(prediction: str, ground_truth: str):
         return 0.0
 
 
+def gsm8k_score(prediction: str, ground_truth: str) -> float:
+    numbers = [n for n in re.findall(r"-?[0-9.,]+", prediction) if re.search(r"\d", n)]
+    if not numbers:
+        return 0.0
+    try:
+        predicted = float(numbers[-1].replace(',', '').rstrip('.'))
+        expected = float(ground_truth.split("####")[-1].replace(',', '').replace('$', '').strip())
+    except ValueError:
+        return 0.0
+    return 1.0 if abs(predicted - expected) < 1e-6 else 0.0
+
+
 def is_equiv(str1, str2, verbose=False):
     if str1 is None and str2 is None:
         print("WARNING: Both None")
@@ -453,20 +465,7 @@ def calculate_task_performance(
         elif metric == "cem":
             return float(cem_score(prediction, ground_truth))
         elif metric == "gsm8k":
-            # GSM8K evaluation: extract number from ground truth and prediction
-            ground_truth_processed = ground_truth.split("####")[-1].replace(',', '').replace('$', '').replace('.', '').strip()
-            answer = re.findall(r"(\-?[0-9\.\,]+)", prediction)
-            if len(answer) == 0:
-                return 0.0
-            invalid_str = ['', '.']
-            final_answer = None
-            for final_answer in reversed(answer):
-                if final_answer not in invalid_str:
-                    break
-            if final_answer is None:
-                return 0.0
-            final_answer = final_answer.replace(',', '').replace('$', '').replace('.', '').strip()
-            return 1.0 if final_answer == ground_truth_processed else 0.0
+            return gsm8k_score(prediction, ground_truth)
         elif metric == "math":
             # MATH evaluation: extract from \boxed{} format using robust parsing
             # Handle ground truth - it might be in \boxed{} format or plain text
