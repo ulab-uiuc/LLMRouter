@@ -29,6 +29,11 @@ hparam:
   batch_size: 64          # batch size for training (larger = faster but more memory)
   noise_alpha: 0.0        # optional noise added to query embeddings
 
+  # Online updates (MFRouterTrainer.update())
+  online_epochs: 1        # epochs per update over new + replayed pairs
+  replay_ratio: 1.0       # replayed earlier pairs per new pair
+  online_lr: 0.001        # learning rate for updates
+
 
 
 

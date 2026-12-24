@@ -94,7 +94,7 @@ Saves Elo scores as a dictionary: `{"GPT-4": 1250, "Claude": 1180, "Llama": 950}
 
 ### Training Parameters
 
-No hyperparameters to tune! The Elo computation is deterministic given the training data.
+No hyperparameters to tune! The Elo computation is deterministic given the training data. (`elo_k` is used only by `update()`; see [Online Updates](#online-updates).)
 
 **Fixed Constants** (in trainer code):
 - `SCALE`: 400.0 - Standard Elo scale factor
@@ -234,6 +234,25 @@ results = router.route_batch(batch=queries, task_name="general")
 # All queries routed to the same model
 unique_models = set(r['model_name'] for r in results)
 print(f"Number of unique models used: {len(unique_models)}")  # Always 1
+```
+
+## Online Updates
+
+`EloRouterTrainer.update(routing_rows, query_embeddings=None)` applies sequential K-factor Elo updates from new feedback. `routing_rows` follow the `routing_data_train` schema (one row per query and model: `query`, `model_name`, `performance`). For each new query, in arrival order, the best model wins one battle against every other model on that query. Elo is query independent, so `query_embeddings` is ignored and the router keeps sending every query to the single highest-rated model. New models start at a rating of 1000.
+
+The update starts from `trainer.elo_scores` (set by `train()`), or from the ratings saved at `save_model_path` on a fresh trainer. After the call, `trainer.elo_scores` holds the updated ratings and they are saved to `save_model_path`. The trainer's router reloads them on its next route call; other live `EloRouter` instances cache their ratings, so set `router.model_loaded = False` to reload.
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `elo_k` | 32 | K-factor: maximum rating change per battle |
+
+**Usage:**
+```python
+router = EloRouter(yaml_path="configs/model_config_train/elorouter.yaml")
+trainer = EloRouterTrainer(router=router, device="cpu")
+trainer.train()
+new_rows = [{"query": "...", "model_name": "...", "performance": 0.8, "embedding_id": 0}, ...]
+trainer.update(new_rows)
 ```
 
 ## YAML Configuration Example

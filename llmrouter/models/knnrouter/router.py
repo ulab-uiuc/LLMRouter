@@ -52,7 +52,10 @@ class KNNRouter(MetaRouter):
         super().__init__(model=dummy_model, yaml_path=yaml_path)
 
         # Initialize KNN classifier with user-defined hyperparameters
-        knn_params = self.cfg["hparam"]
+        # (online_* keys configure KNNRouterTrainer.update(), not sklearn)
+        knn_params = {
+            k: v for k, v in self.cfg["hparam"].items() if not k.startswith("online_")
+        }
         self.knn_model = KNeighborsClassifier(**knn_params)
 
         # Select the best-performing model for each query

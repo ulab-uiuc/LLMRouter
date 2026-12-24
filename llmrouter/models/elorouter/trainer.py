@@ -5,7 +5,7 @@ import pandas as pd
 from sklearn.linear_model import LogisticRegression
 
 from llmrouter.models.base_trainer import BaseTrainer
-from llmrouter.utils import save_model
+from llmrouter.utils import save_model, load_model
 
 
 def compute_elo_mle(
@@ -53,6 +53,9 @@ class EloRouterTrainer(BaseTrainer):
         self.save_model_path = os.path.join(
             project_root, router.cfg["model_path"]["save_model_path"]
         )
+
+        self.elo_scores = None  # set by train() / update()
+        self.elo_k = (router.cfg.get("hparam") or {}).get("elo_k", 32.0)
 
         print("[EloRouterTrainer] Initialized.")
 
@@ -104,8 +107,56 @@ class EloRouterTrainer(BaseTrainer):
             raise ValueError("[EloRouterTrainer] Empty battle table.")
 
         elo_scores = compute_elo_mle(battles_df)
+        self.elo_scores = elo_scores
 
         save_model(elo_scores, self.save_model_path)
         print(f"[EloRouterTrainer] Saved Elo scores to: {self.save_model_path}")
+
+    # ---------------------------------------------------------
+    # Incremental update
+    # ---------------------------------------------------------
+    def update(self, routing_rows, query_embeddings=None):
+        """
+        Sequential K-factor Elo update from new feedback, then save.
+
+        Elo is query independent: the router always picks the single model
+        with the highest global rating, so ``query_embeddings`` is ignored.
+        For each new query (in arrival order) the best model wins one battle
+        against every other model on that query, and both ratings move by
+        ``elo_k`` x (1 - expected win probability of the winner). ``elo_k``
+        comes from the hyperparameters (default 32). Models without a rating
+        start at 1000. The new rows are also appended to ``routing_df`` so a
+        later ``train()`` refits on everything seen.
+
+        Starts from ``self.elo_scores`` (set by ``train()``), or from the
+        ratings saved at ``save_model_path`` on a fresh trainer. After the
+        call, ``self.elo_scores`` holds the updated ratings (pd.Series, highest
+        first), the same object is saved to ``save_model_path``, and
+        ``router.model_loaded`` is reset so the router reloads them; any other
+        live EloRouter instance caches its ratings and needs the same reset.
+        """
+        if self.elo_scores is None:
+            self.elo_scores = load_model(self.save_model_path)
+        ratings = {m: float(r) for m, r in dict(self.elo_scores).items()}
+
+        rows = self._feedback_frame(routing_rows)
+        for _, df in rows.groupby("query", sort=False):
+            winner = df.loc[df["performance"].idxmax(), "model_name"]
+            for loser in df["model_name"]:
+                if loser == winner:
+                    continue
+                r_win = ratings.setdefault(winner, 1000.0)
+                r_lose = ratings.setdefault(loser, 1000.0)
+                expected_win = 1.0 / (1.0 + 10.0 ** ((r_lose - r_win) / 400.0))
+                delta = self.elo_k * (1.0 - expected_win)
+                ratings[winner] = r_win + delta
+                ratings[loser] = r_lose - delta
+
+        self.routing_df = pd.concat([self.routing_df, rows], ignore_index=True)
+        self.elo_scores = pd.Series(ratings).sort_values(ascending=False)
+
+        save_model(self.elo_scores, self.save_model_path)
+        self.router.model_loaded = False
+        print(f"[EloRouterTrainer] Updated Elo scores saved to: {self.save_model_path}")
 
 
