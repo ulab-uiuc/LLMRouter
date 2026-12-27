@@ -65,32 +65,35 @@ class EloRouterTrainer(BaseTrainer):
             winner vs loser → label = 1
             loser  vs winner → label = 0
         This ensures LogisticRegression has 2 classes.
+
+        Every model with the best performance on a query is a winner, and
+        beats every model with a lower performance. Models with the same
+        performance do not battle, so a query on which all models tie adds
+        no battles.
         """
         battles = []
         grouped = self.routing_df.groupby("query")
 
         for q, df in grouped:
-            best = df.loc[df["performance"].idxmax()]
-            winner = best["model_name"]
+            best_perf = df["performance"].max()
+            winners = df.loc[df["performance"] == best_perf, "model_name"]
+            losers = df.loc[df["performance"] < best_perf, "model_name"]
 
-            for _, row in df.iterrows():
-                loser = row["model_name"]
-                if loser == winner:
-                    continue
+            for winner in winners:
+                for loser in losers:
+                    # Forward: winner beats loser
+                    battles.append({
+                        "model_a": winner,
+                        "model_b": loser,
+                        "winner": "model_a"
+                    })
 
-                # Forward: winner beats loser
-                battles.append({
-                    "model_a": winner,
-                    "model_b": loser,
-                    "winner": "model_a"
-                })
-
-                # Reverse: loser loses to winner
-                battles.append({
-                    "model_a": loser,
-                    "model_b": winner,
-                    "winner": "model_b"
-                })
+                    # Reverse: loser loses to winner
+                    battles.append({
+                        "model_a": loser,
+                        "model_b": winner,
+                        "winner": "model_b"
+                    })
 
         return pd.DataFrame(battles, columns=["model_a", "model_b", "winner"])
 
