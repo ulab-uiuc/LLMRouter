@@ -59,8 +59,8 @@ with open(os.path.join(HERE, "configs", "hparams.yaml")) as _f:
 
 
 # ── Reward preprocessing (GraphRouter-style) ─────────────────────────────
-def load_pricing():
-    with open(os.path.join(POOL_DIR, "default_llm.json")) as f:
+def load_pricing(pool_dir=POOL_DIR):
+    with open(os.path.join(pool_dir, "default_llm.json")) as f:
         llm_data = json.load(f)
     return {name: (info["input_price"], info["output_price"]) for name, info in llm_data.items()}
 
@@ -71,14 +71,25 @@ def row_costs(df, pricing):
     return (df.get("input_tokens", 0) * ip + df.get("output_tokens", 0) * op) / 1e6
 
 
+def reward_bounds(perf, costs):
+    """Min-max bounds (perf_lo, perf_hi, cost_lo, cost_hi) used by composite_reward()."""
+    return float(perf.min()), float(perf.max()), float(costs.min()), float(costs.max())
+
+
+def composite_reward(perf, costs, alpha, beta, bounds):
+    """alpha*norm(perf) - beta*norm(cost), normalised with fixed `bounds` (no clipping)."""
+    p_lo, p_hi, c_lo, c_hi = bounds
+    norm_p = (perf - p_lo) / (p_hi - p_lo + 1e-12)
+    norm_c = (costs - c_lo) / (c_hi - c_lo + 1e-12)
+    return alpha * norm_p - beta * norm_c
+
+
 def preprocess_training_data(train_path, pricing, alpha, beta):
     """Replace `performance` with alpha*norm(perf) - beta*norm(cost); return temp path."""
     df = pd.read_json(train_path, lines=True)
     costs = row_costs(df, pricing).values.astype(float)
     perf = df["performance"].values.astype(float)
-    norm_p = (perf - perf.min()) / (perf.max() - perf.min() + 1e-12)
-    norm_c = (costs - costs.min()) / (costs.max() - costs.min() + 1e-12)
-    df["performance"] = alpha * norm_p - beta * norm_c
+    df["performance"] = composite_reward(perf, costs, alpha, beta, reward_bounds(perf, costs))
     fd, tmp = tempfile.mkstemp(suffix=".jsonl")
     os.close(fd)
     df.to_json(tmp, orient="records", lines=True)

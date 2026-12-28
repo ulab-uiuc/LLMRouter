@@ -61,6 +61,29 @@ class BilinearMF(nn.Module):
         return logits
 
 
+def build_pairs(routing, model_to_idx) -> List[Dict[str, Any]]:
+    """
+    Build (winner, loser) samples: for each query, the best-performing model
+    beats every other model evaluated on that query.
+    """
+    pairs = []
+    for q, df in routing.groupby("query"):
+        best_row = df.loc[df["performance"].idxmax()]
+        winner_id = model_to_idx[best_row["model_name"]]
+        embedding_id = int(best_row["embedding_id"])
+
+        for _, row in df.iterrows():
+            loser_id = model_to_idx[row["model_name"]]
+            if loser_id != winner_id:
+                pairs.append({
+                    "query": q,
+                    "embedding_id": embedding_id,
+                    "winner": winner_id,
+                    "loser": loser_id
+                })
+    return pairs
+
+
 class MFRouter(MetaRouter):
     """
     MFRouter (RouteLLM-style Bilinear Matrix Factorization Router)
@@ -86,22 +109,7 @@ class MFRouter(MetaRouter):
         self.idx_to_model = {i: m for m, i in self.model_to_idx.items()}
 
         # Construct pairwise samples with embedding_id for fast lookup
-        self.pairs = []
-        grouped = routing.groupby("query")
-        for q, df in grouped:
-            best_row = df.loc[df["performance"].idxmax()]
-            winner_id = self.model_to_idx[best_row["model_name"]]
-            embedding_id = int(best_row["embedding_id"])
-
-            for _, row in df.iterrows():
-                loser_id = self.model_to_idx[row["model_name"]]
-                if loser_id != winner_id:
-                    self.pairs.append({
-                        "query": q,
-                        "embedding_id": embedding_id,
-                        "winner": winner_id,
-                        "loser": loser_id
-                    })
+        self.pairs = build_pairs(routing, self.model_to_idx)
     # ---------------------------------------------------------
     # Query embedding using Longformer
     # ---------------------------------------------------------

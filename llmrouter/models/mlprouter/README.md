@@ -1,5 +1,11 @@
 # MLP Router
 
+**Checkpoint compatibility:** `hparam.include_pool_models` defaults to `false`, preserving
+only warm-start winners in their original order. Set it to `true` before training
+to append the remaining `llm_data` models so updates can learn unseen winners.
+Turning it on changes the output layer and checkpoint size; use the same setting
+for training and loading, or retrain. Winners outside the class list raise `ValueError`.
+
 ## Overview
 
 The **MLP Router** (Multi-Layer Perceptron Router) is a supervised learning-based routing method that uses a neural network classifier to predict the most suitable LLM for a given query based on learned patterns from training data.
@@ -220,6 +226,27 @@ results = router.route_batch(batch=queries, task_name="mmlu")
 
 ```bash
 python tests/inference_test/test_mlprouter.py --yaml_path configs/model_config_test/mlprouter.yaml
+```
+
+## Online Updates
+
+`MLPTrainer.update(routing_rows, query_embeddings=None)` fine-tunes a trained router on new feedback. `routing_rows` follow the `routing_data_train` schema (one row per query and model: `query`, `model_name`, `performance`, `embedding_id`); the best model per new query becomes its label. The network trains on the new rows plus a random sample of earlier rows from a replay buffer (which starts as the training set and grows with each update) to limit forgetting. `embedding_id` indexes into `query_embeddings` when given, otherwise into the router's `query_embedding_data`.
+
+Training continues from `trainer.model`. A fresh trainer loads `save_model_path` if it exists; otherwise `update()` raises `ValueError` requesting `train()` or a checkpoint first. After the call, `trainer.model` holds the updated weights and its state dict is saved to `save_model_path`, which the router reloads on every route call.
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `online_epochs` | 5 | Epochs per update over new + replayed rows |
+| `replay_ratio` | 1.0 | Replayed earlier rows per new row |
+| `online_lr` | `lr` | Learning rate for updates |
+
+**Usage:**
+```python
+router = MLPRouter(yaml_path="configs/model_config_train/mlprouter.yaml")
+trainer = MLPTrainer(router=router, device="cpu")
+trainer.train()
+new_rows = [{"query": "...", "model_name": "...", "performance": 0.8, "embedding_id": 0}, ...]
+trainer.update(new_rows, query_embeddings=new_embeddings)
 ```
 
 ## YAML Configuration Example

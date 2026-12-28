@@ -170,6 +170,27 @@ result = router.route_single(query)
 print(f"Selected Model: {result['model_name']}")
 ```
 
+## Online Updates
+
+`MFRouterTrainer.update(routing_rows, query_embeddings=None)` adapts a trained router to new feedback. `routing_rows` follow the `routing_data_train` schema (one row per query and model: `query`, `model_name`, `performance`, `embedding_id`). New rows are turned into winner/loser pairs with the same construction as training, and the model runs pairwise SGD on them plus a random sample of earlier pairs (replay) to limit forgetting. New pairs are added to the replay buffer. `embedding_id` indexes into `query_embeddings` when given, otherwise into the router's `query_embedding_data`. Models not seen in the training data raise `ValueError`.
+
+Training continues from `trainer.model`. A fresh trainer loads `save_model_path` if it exists; otherwise `update()` raises `ValueError` requesting `train()` or a checkpoint first. After the call, `trainer.model` holds the updated weights and its state dict is saved to `save_model_path`, which the router reloads on every route call.
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `online_epochs` | 1 | Epochs per update over new + replayed pairs |
+| `replay_ratio` | 1.0 | Replayed earlier pairs per new pair |
+| `online_lr` | `lr` | Learning rate for updates |
+
+**Usage:**
+```python
+router = MFRouter(yaml_path="configs/model_config_train/mfrouter.yaml")
+trainer = MFRouterTrainer(router=router, device="cpu")
+trainer.train()
+new_rows = [{"query": "...", "model_name": "...", "performance": 0.8, "embedding_id": 0}, ...]
+trainer.update(new_rows, query_embeddings=new_embeddings)
+```
+
 ## YAML Configuration Example
 
 ```yaml
