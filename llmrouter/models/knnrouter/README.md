@@ -212,6 +212,25 @@ queries = [
 results = router.route_batch(batch=queries, task_name="mmlu")
 ```
 
+## Online Updates
+
+`KNNRouterTrainer.update(routing_rows, query_embeddings=None)` adapts a trained router to new feedback without retraining from scratch. `routing_rows` follow the `routing_data_train` schema (one row per query and model: `query`, `model_name`, `performance`, `embedding_id`). For each new query, the best-performing model is appended to the stored memory, the memory is optionally capped, and the classifier is refit. `embedding_id` indexes into `query_embeddings` when given, otherwise into the router's `query_embedding_data`.
+
+After the call, `trainer.model` is the refitted classifier and the same estimator is saved to `save_model_path`, which the router reloads on every route call.
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `online_max_memory` | `null` | Keep only the N most recent memory entries (must be >= `n_neighbors`); `null` means no cap |
+
+**Usage:**
+```python
+router = KNNRouter(yaml_path="configs/model_config_train/knnrouter.yaml")
+trainer = KNNRouterTrainer(router=router, device="cpu")
+trainer.train()
+new_rows = [{"query": "...", "model_name": "...", "performance": 0.8, "embedding_id": 0}, ...]
+trainer.update(new_rows, query_embeddings=new_embeddings)
+```
+
 ## YAML Configuration Example
 
 **Training Configuration** (`configs/model_config_train/knnrouter.yaml`):

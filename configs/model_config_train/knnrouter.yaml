@@ -29,6 +29,7 @@ hparam:
     p: 2                  # Power parameter for the Minkowski metric (p=1: Manhattan, p=2: Euclidean)
     metric: "minkowski"   # Distance metric to use, e.g., "minkowski" or "cosine"
     n_jobs: -1            # Number of parallel jobs (-1 uses all available CPU cores)
+    online_max_memory: null  # update(): keep only the N most recent memory entries (null = no cap)
 
 
 
