@@ -382,7 +382,8 @@ def call_api(
                 max_tokens=max_tokens,
                 temperature=temperature,
                 top_p=top_p,
-                timeout=timeout
+                timeout=timeout,
+                max_retries=max_retries
             )
             
             # Extract response
