@@ -267,13 +267,14 @@ def process_unified_embeddings_and_routing(
     
     return embedding_dict, df_train_final, df_test_final
 
-def generate_embeddings_for_data(data, desc="Generating embeddings"):
+def generate_embeddings_for_data(data, desc="Generating embeddings", num_workers=4):
     """
     Generate embeddings for a list of data items
     
     Args:
         data: List of data items with 'query' field
         desc: Description for progress bar
+        num_workers: Number of queries to embed at the same time. Memory use grows with this.
         
     Returns:
         list: List of (id, embedding, success) tuples
@@ -282,7 +283,7 @@ def generate_embeddings_for_data(data, desc="Generating embeddings"):
     
     task_args = [(id, row['query']) for id, row in enumerate(data)]
     ret_1 = []
-    with ThreadPool(100) as p:
+    with ThreadPool(num_workers) as p:
         for r in tqdm(p.imap_unordered(parallel_embedding_task, task_args), 
                      total=len(task_args), desc=desc, ncols=100):
             ret_1.append(r)
